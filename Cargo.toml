@@ -1,0 +1,27 @@
+[workspace]
+members = ["apps/desktop"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+slint = {
+    version = "~1.19",
+    default-features = false,
+    features = [
+        "accessibility",
+        "backend-winit-x11",
+        "compat-1-18",
+        "renderer-software",
+        "std",
+    ],
+}
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = "warn"
