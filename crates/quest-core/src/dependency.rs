@@ -7,6 +7,7 @@ use crate::{CampaignId, QuestId};
 pub enum DependencyError {
     SelfDependency,
     DuplicateDependency,
+    CircularDependency,
 }
 
 impl fmt::Display for DependencyError {
@@ -17,6 +18,9 @@ impl fmt::Display for DependencyError {
             }
             Self::DuplicateDependency => {
                 write!(f, "This dependency already exists.")
+            }
+            Self::CircularDependency => {
+                write!(f, "This dependency would create a cycle.")
             }
         }
     }
@@ -189,5 +193,13 @@ mod tests {
 
         assert!(dependencies.is_empty());
         assert_eq!(dependencies.len(), 0);
+    }
+
+    #[test]
+    fn circular_dependency_error_has_message() {
+        assert_eq!(
+            DependencyError::CircularDependency.to_string(),
+            "This dependency would create a cycle."
+        );
     }
 }
