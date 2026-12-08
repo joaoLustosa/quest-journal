@@ -7,7 +7,10 @@ pub mod quest;
 
 pub use campaign::Campaign;
 pub use deadline::Deadline;
-pub use dependency::{CampaignDependency, QuestDependency};
+pub use dependency::{
+    CampaignDependencies, CampaignDependency, Dependency, DependencyError, DependencySet,
+    QuestDependencies, QuestDependency,
+};
 pub use error::DomainError;
 pub use ids::{CampaignId, QuestId};
 pub use quest::Quest;
