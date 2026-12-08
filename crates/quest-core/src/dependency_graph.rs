@@ -1,4 +1,6 @@
 use crate::{CampaignId, Dependency, DependencyError, DependencySet, QuestId};
+use std::collections::HashMap;
+use std::hash::Hash;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DependencyGraph<T> {
@@ -65,6 +67,59 @@ impl<T: Eq> DependencyGraph<T> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum VisitState {
+    Visiting,
+    Visited,
+}
+
+impl<T: Copy + Eq + Hash> DependencyGraph<T> {
+    pub fn has_cycle(&self) -> bool {
+        let mut adjacency: HashMap<T, Vec<T>> = HashMap::new();
+
+        for edge in self.edges() {
+            let dependent = *edge.dependent();
+            let prerequisite = *edge.prerequisite();
+
+            adjacency.entry(dependent).or_default().push(prerequisite);
+
+            adjacency.entry(prerequisite).or_default();
+        }
+
+        let mut states = HashMap::with_capacity(adjacency.len());
+
+        for node in adjacency.keys().copied() {
+            if Self::visit(node, &adjacency, &mut states) {
+                return true;
+            }
+        }
+
+        false
+    }
+
+    fn visit(node: T, adjacency: &HashMap<T, Vec<T>>, states: &mut HashMap<T, VisitState>) -> bool {
+        match states.get(&node) {
+            Some(VisitState::Visiting) => return true,
+            Some(VisitState::Visited) => return false,
+            None => {}
+        }
+
+        states.insert(node, VisitState::Visiting);
+
+        if let Some(prerequisites) = adjacency.get(&node) {
+            for prerequisite in prerequisites {
+                if Self::visit(*prerequisite, adjacency, states) {
+                    return true;
+                }
+            }
+        }
+
+        states.insert(node, VisitState::Visited);
+
+        false
+    }
+}
+
 pub type CampaignDependencyGraph = DependencyGraph<CampaignId>;
 pub type QuestDependencyGraph = DependencyGraph<QuestId>;
 
@@ -127,5 +182,95 @@ mod tests {
         assert_eq!(result, Err(DependencyError::DuplicateDependency));
 
         assert_eq!(graph.len(), 1);
+    }
+
+    #[test]
+    fn graph_detects_direct_cycles() {
+        let first = QuestId::new();
+        let second = QuestId::new();
+
+        let mut graph = QuestDependencyGraph::new();
+
+        graph.add_dependency(first, second).unwrap();
+        graph.add_dependency(second, first).unwrap();
+
+        assert!(graph.has_cycle());
+    }
+
+    #[test]
+    fn graph_detects_longer_cycles() {
+        let first = QuestId::new();
+        let second = QuestId::new();
+        let third = QuestId::new();
+
+        let mut graph = QuestDependencyGraph::new();
+
+        graph.add_dependency(first, second).unwrap();
+        graph.add_dependency(second, third).unwrap();
+        graph.add_dependency(third, first).unwrap();
+
+        assert!(graph.has_cycle());
+    }
+
+    #[test]
+    fn graph_accepts_valid_chains() {
+        let first = QuestId::new();
+        let second = QuestId::new();
+        let third = QuestId::new();
+
+        let mut graph = QuestDependencyGraph::new();
+
+        graph.add_dependency(first, second).unwrap();
+        graph.add_dependency(second, third).unwrap();
+
+        assert!(!graph.has_cycle());
+    }
+
+    #[test]
+    fn graph_accepts_branching_dependencies() {
+        let first = QuestId::new();
+        let second = QuestId::new();
+        let third = QuestId::new();
+        let fourth = QuestId::new();
+
+        let mut graph = QuestDependencyGraph::new();
+
+        graph.add_dependency(first, second).unwrap();
+        graph.add_dependency(first, third).unwrap();
+        graph.add_dependency(second, fourth).unwrap();
+        graph.add_dependency(third, fourth).unwrap();
+
+        assert!(!graph.has_cycle());
+    }
+
+    #[test]
+    fn graph_accepts_disconnected_acyclic_components() {
+        let first = QuestId::new();
+        let second = QuestId::new();
+        let third = QuestId::new();
+        let fourth = QuestId::new();
+
+        let mut graph = QuestDependencyGraph::new();
+
+        graph.add_dependency(first, second).unwrap();
+        graph.add_dependency(third, fourth).unwrap();
+
+        assert!(!graph.has_cycle());
+    }
+
+    #[test]
+    fn graph_detects_cycles_in_disconnected_components() {
+        let first = QuestId::new();
+        let second = QuestId::new();
+        let third = QuestId::new();
+        let fourth = QuestId::new();
+
+        let mut graph = QuestDependencyGraph::new();
+
+        graph.add_dependency(first, second).unwrap();
+        graph.add_dependency(third, fourth).unwrap();
+        graph.add_dependency(fourth, third).unwrap();
+
+        assert!(graph.has_cycle());
     }
 }
