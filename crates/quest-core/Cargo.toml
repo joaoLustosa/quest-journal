@@ -1,0 +1,13 @@
+[package]
+name = "quest-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+uuid.workspace = true
