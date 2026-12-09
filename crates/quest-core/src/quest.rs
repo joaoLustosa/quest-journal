@@ -1,7 +1,7 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 
 use crate::error::validate_title;
-use crate::{CampaignId, Deadline, DomainError, QuestId};
+use crate::{CampaignId, Deadline, DeadlineStatus, DomainError, QuestId};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Quest {
@@ -70,6 +70,10 @@ impl Quest {
 
     pub const fn deadline(&self) -> Option<Deadline> {
         self.deadline
+    }
+
+    pub fn deadline_status_at(&self, now: NaiveDateTime) -> Option<DeadlineStatus> {
+        self.deadline.map(|deadline| deadline.status_at(now))
     }
 
     pub const fn sort_order(&self) -> i64 {
@@ -206,5 +210,73 @@ mod tests {
         quest.complete();
 
         assert_eq!(quest.completed_at().copied(), original_completion);
+    }
+
+    #[test]
+    fn quest_without_deadline_has_no_deadline_status() {
+        let campaign_id = CampaignId::new();
+        let quest = Quest::new(campaign_id, "Learn Rust").unwrap();
+
+        let now = NaiveDate::from_ymd_opt(2026, 12, 9)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+
+        assert_eq!(quest.deadline_status_at(now), None);
+    }
+
+    #[test]
+    fn quest_reports_upcoming_deadline() {
+        let campaign_id = CampaignId::new();
+        let mut quest = Quest::new(campaign_id, "Learn Rust").unwrap();
+
+        let deadline_date = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+
+        quest.set_deadline(Some(Deadline::new(deadline_date, None)));
+
+        let now = NaiveDate::from_ymd_opt(2026, 12, 9)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+
+        assert_eq!(
+            quest.deadline_status_at(now),
+            Some(DeadlineStatus::Upcoming)
+        );
+    }
+
+    #[test]
+    fn quest_reports_due_today() {
+        let campaign_id = CampaignId::new();
+        let mut quest = Quest::new(campaign_id, "Learn Rust").unwrap();
+
+        let date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let time = NaiveTime::from_hms_opt(18, 30, 0).unwrap();
+
+        quest.set_deadline(Some(Deadline::new(date, Some(time))));
+
+        let now = date.and_hms_opt(18, 0, 0).unwrap();
+
+        assert_eq!(
+            quest.deadline_status_at(now),
+            Some(DeadlineStatus::DueToday)
+        );
+    }
+
+    #[test]
+    fn quest_reports_overdue_deadline() {
+        let campaign_id = CampaignId::new();
+        let mut quest = Quest::new(campaign_id, "Learn Rust").unwrap();
+
+        let deadline_date = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+
+        quest.set_deadline(Some(Deadline::new(deadline_date, None)));
+
+        let now = NaiveDate::from_ymd_opt(2026, 12, 9)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+
+        assert_eq!(quest.deadline_status_at(now), Some(DeadlineStatus::Overdue));
     }
 }
