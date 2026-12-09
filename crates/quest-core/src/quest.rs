@@ -1,7 +1,7 @@
 use chrono::{DateTime, NaiveDateTime, Utc};
 
 use crate::error::validate_title;
-use crate::{CampaignId, Deadline, DeadlineStatus, DomainError, QuestId};
+use crate::{CampaignId, Deadline, DeadlineStatus, DomainError, QuestId, WeekRange};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Quest {
@@ -74,6 +74,11 @@ impl Quest {
 
     pub fn deadline_status_at(&self, now: NaiveDateTime) -> Option<DeadlineStatus> {
         self.deadline.map(|deadline| deadline.status_at(now))
+    }
+
+    pub fn is_due_within(&self, week: WeekRange) -> bool {
+        self.deadline
+            .is_some_and(|deadline| week.contains(deadline.date()))
     }
 
     pub const fn sort_order(&self) -> i64 {
@@ -278,5 +283,47 @@ mod tests {
             .unwrap();
 
         assert_eq!(quest.deadline_status_at(now), Some(DeadlineStatus::Overdue));
+    }
+
+    #[test]
+    fn quest_with_deadline_within_week_is_included() {
+        let campaign_id = CampaignId::new();
+        let mut quest = Quest::new(campaign_id, "Learn Rust").unwrap();
+
+        let deadline_date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        quest.set_deadline(Some(Deadline::new(deadline_date, None)));
+
+        let reference_date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let week = WeekRange::containing(reference_date).unwrap();
+
+        assert!(quest.is_due_within(week));
+    }
+
+    #[test]
+    fn quest_with_deadline_outside_week_is_excluded() {
+        let campaign_id = CampaignId::new();
+        let mut quest = Quest::new(campaign_id, "Learn Rust").unwrap();
+
+        let deadline_date = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        quest.set_deadline(Some(Deadline::new(deadline_date, None)));
+
+        let reference_date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let week = WeekRange::containing(reference_date).unwrap();
+
+        assert!(!quest.is_due_within(week));
+    }
+
+    #[test]
+    fn completed_quest_still_matches_its_deadline_week() {
+        let campaign_id = CampaignId::new();
+        let mut quest = Quest::new(campaign_id, "Learn Rust").unwrap();
+
+        let deadline_date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        quest.set_deadline(Some(Deadline::new(deadline_date, None)));
+        quest.complete();
+
+        let week = WeekRange::containing(deadline_date).unwrap();
+
+        assert!(quest.is_due_within(week));
     }
 }
