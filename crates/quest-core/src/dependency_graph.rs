@@ -1,17 +1,15 @@
-use crate::{CampaignId, Dependency, DependencyError, DependencySet, QuestId};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
+use crate::{CampaignId, Dependency, DependencyError, DependencySet, QuestId};
+
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DependencyGraph<T> {
+pub struct DependencyGraph<T: Eq + Hash> {
+    nodes: HashSet<T>,
     dependencies: DependencySet<T>,
 }
 
-impl<T: Eq> DependencyGraph<T> {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
+impl<T: Eq + Hash> DependencyGraph<T> {
     pub fn edges(&self) -> impl Iterator<Item = &Dependency<T>> {
         self.dependencies.iter()
     }
@@ -23,17 +21,11 @@ impl<T: Eq> DependencyGraph<T> {
     pub fn is_empty(&self) -> bool {
         self.dependencies.is_empty()
     }
-}
 
-impl<T> Default for DependencyGraph<T> {
-    fn default() -> Self {
-        Self {
-            dependencies: DependencySet::default(),
-        }
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
     }
-}
 
-impl<T: Eq> DependencyGraph<T> {
     pub fn prerequisites_of<'a>(&'a self, dependent: &'a T) -> impl Iterator<Item = &'a T> + 'a
     where
         T: 'a,
@@ -61,6 +53,29 @@ impl<T: Eq> DependencyGraph<T> {
     }
 }
 
+impl<T: Eq + Hash> Default for DependencyGraph<T> {
+    fn default() -> Self {
+        Self {
+            nodes: HashSet::new(),
+            dependencies: DependencySet::default(),
+        }
+    }
+}
+
+impl<T: Eq + Hash> DependencyGraph<T> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_node(&mut self, node: T) -> bool {
+        self.nodes.insert(node)
+    }
+
+    pub fn has_node(&self, node: &T) -> bool {
+        self.nodes.contains(node)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum VisitState {
     Visiting,
@@ -71,6 +86,14 @@ impl<T: Copy + Eq + Hash> DependencyGraph<T> {
     pub fn add_dependency(&mut self, dependent: T, prerequisite: T) -> Result<(), DependencyError> {
         let dependency = Dependency::new(dependent, prerequisite)?;
 
+        if !self.nodes.contains(&dependent) {
+            return Err(DependencyError::UnknownDependent);
+        }
+
+        if !self.nodes.contains(&prerequisite) {
+            return Err(DependencyError::UnknownPrerequisite);
+        }
+
         if self.has_path(prerequisite, dependent) {
             return Err(DependencyError::CircularDependency);
         }
@@ -79,15 +102,17 @@ impl<T: Copy + Eq + Hash> DependencyGraph<T> {
     }
 
     fn adjacency_list(&self) -> HashMap<T, Vec<T>> {
-        let mut adjacency: HashMap<T, Vec<T>> = HashMap::new();
+        let mut adjacency: HashMap<T, Vec<T>> = HashMap::with_capacity(self.nodes.len());
+
+        for node in &self.nodes {
+            adjacency.entry(*node).or_default();
+        }
 
         for edge in self.edges() {
             let dependent = *edge.dependent();
             let prerequisite = *edge.prerequisite();
 
             adjacency.entry(dependent).or_default().push(prerequisite);
-
-            adjacency.entry(prerequisite).or_default();
         }
 
         adjacency
@@ -158,13 +183,84 @@ pub type QuestDependencyGraph = DependencyGraph<QuestId>;
 mod tests {
     use super::*;
 
+    fn quest_graph_with_nodes(nodes: &[QuestId]) -> QuestDependencyGraph {
+        let mut graph = QuestDependencyGraph::default();
+
+        for node in nodes {
+            graph.add_node(*node);
+        }
+
+        graph
+    }
+
+    fn graph_with_unchecked_edges(edges: &[(QuestId, QuestId)]) -> QuestDependencyGraph {
+        let mut graph = QuestDependencyGraph::default();
+
+        for &(dependent, prerequisite) in edges {
+            graph.add_node(dependent);
+            graph.add_node(prerequisite);
+
+            let dependency = Dependency::new(dependent, prerequisite).unwrap();
+
+            graph.dependencies.insert(dependency).unwrap();
+        }
+
+        graph
+    }
+
+    #[test]
+    fn graph_registers_nodes() {
+        let quest = QuestId::new();
+        let mut graph = QuestDependencyGraph::new();
+
+        assert!(graph.add_node(quest));
+        assert!(graph.has_node(&quest));
+        assert_eq!(graph.node_count(), 1);
+    }
+
+    #[test]
+    fn graph_does_not_duplicate_nodes() {
+        let quest = QuestId::new();
+        let mut graph = QuestDependencyGraph::new();
+
+        assert!(graph.add_node(quest));
+        assert!(!graph.add_node(quest));
+        assert_eq!(graph.node_count(), 1);
+    }
+
+    #[test]
+    fn graph_rejects_unknown_dependent() {
+        let dependent = QuestId::new();
+        let prerequisite = QuestId::new();
+
+        let mut graph = quest_graph_with_nodes(&[prerequisite]);
+
+        let result = graph.add_dependency(dependent, prerequisite);
+
+        assert_eq!(result, Err(DependencyError::UnknownDependent));
+        assert_eq!(graph.len(), 0);
+    }
+
+    #[test]
+    fn graph_rejects_unknown_prerequisite() {
+        let dependent = QuestId::new();
+        let prerequisite = QuestId::new();
+
+        let mut graph = quest_graph_with_nodes(&[dependent]);
+
+        let result = graph.add_dependency(dependent, prerequisite);
+
+        assert_eq!(result, Err(DependencyError::UnknownPrerequisite));
+        assert_eq!(graph.len(), 0);
+    }
+
     #[test]
     fn graph_tracks_multiple_prerequisites() {
         let first = QuestId::new();
         let second = QuestId::new();
         let dependent = QuestId::new();
 
-        let mut graph = QuestDependencyGraph::new();
+        let mut graph = quest_graph_with_nodes(&[first, second, dependent]);
 
         graph.add_dependency(dependent, first).unwrap();
         graph.add_dependency(dependent, second).unwrap();
@@ -183,7 +279,7 @@ mod tests {
         let first_dependent = QuestId::new();
         let second_dependent = QuestId::new();
 
-        let mut graph = QuestDependencyGraph::new();
+        let mut graph = quest_graph_with_nodes(&[prerequisite, first_dependent, second_dependent]);
 
         graph.add_dependency(first_dependent, prerequisite).unwrap();
 
@@ -204,14 +300,13 @@ mod tests {
         let prerequisite = QuestId::new();
         let dependent = QuestId::new();
 
-        let mut graph = QuestDependencyGraph::new();
+        let mut graph = quest_graph_with_nodes(&[prerequisite, dependent]);
 
         graph.add_dependency(dependent, prerequisite).unwrap();
 
         let result = graph.add_dependency(dependent, prerequisite);
 
         assert_eq!(result, Err(DependencyError::DuplicateDependency));
-
         assert_eq!(graph.len(), 1);
     }
 
@@ -242,7 +337,7 @@ mod tests {
         let second = QuestId::new();
         let third = QuestId::new();
 
-        let mut graph = QuestDependencyGraph::new();
+        let mut graph = quest_graph_with_nodes(&[first, second, third]);
 
         graph.add_dependency(first, second).unwrap();
         graph.add_dependency(second, third).unwrap();
@@ -257,7 +352,7 @@ mod tests {
         let third = QuestId::new();
         let fourth = QuestId::new();
 
-        let mut graph = QuestDependencyGraph::new();
+        let mut graph = quest_graph_with_nodes(&[first, second, third, fourth]);
 
         graph.add_dependency(first, second).unwrap();
         graph.add_dependency(first, third).unwrap();
@@ -274,7 +369,7 @@ mod tests {
         let third = QuestId::new();
         let fourth = QuestId::new();
 
-        let mut graph = QuestDependencyGraph::new();
+        let mut graph = quest_graph_with_nodes(&[first, second, third, fourth]);
 
         graph.add_dependency(first, second).unwrap();
         graph.add_dependency(third, fourth).unwrap();
@@ -300,14 +395,13 @@ mod tests {
         let first = QuestId::new();
         let second = QuestId::new();
 
-        let mut graph = QuestDependencyGraph::new();
+        let mut graph = quest_graph_with_nodes(&[first, second]);
 
         graph.add_dependency(first, second).unwrap();
 
         let result = graph.add_dependency(second, first);
 
         assert_eq!(result, Err(DependencyError::CircularDependency));
-
         assert_eq!(graph.len(), 1);
         assert!(!graph.has_cycle());
     }
@@ -318,7 +412,7 @@ mod tests {
         let second = QuestId::new();
         let third = QuestId::new();
 
-        let mut graph = QuestDependencyGraph::new();
+        let mut graph = quest_graph_with_nodes(&[first, second, third]);
 
         graph.add_dependency(first, second).unwrap();
         graph.add_dependency(second, third).unwrap();
@@ -326,20 +420,7 @@ mod tests {
         let result = graph.add_dependency(third, first);
 
         assert_eq!(result, Err(DependencyError::CircularDependency));
-
         assert_eq!(graph.len(), 2);
         assert!(!graph.has_cycle());
-    }
-
-    fn graph_with_unchecked_edges(edges: &[(QuestId, QuestId)]) -> QuestDependencyGraph {
-        let mut dependencies = DependencySet::new();
-
-        for &(dependent, prerequisite) in edges {
-            let dependency = Dependency::new(dependent, prerequisite).unwrap();
-
-            dependencies.insert(dependency).unwrap();
-        }
-
-        DependencyGraph { dependencies }
     }
 }
