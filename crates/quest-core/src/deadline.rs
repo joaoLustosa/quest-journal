@@ -1,5 +1,7 @@
 use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime};
 
+use crate::Quest;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WeekRange {
     start: NaiveDate,
@@ -26,6 +28,17 @@ impl WeekRange {
 
     pub fn contains(&self, date: NaiveDate) -> bool {
         date >= self.start && date <= self.end
+    }
+
+    pub fn unfinished_quests<'a>(
+        &self,
+        quests: &'a [Quest],
+    ) -> impl Iterator<Item = &'a Quest> + 'a {
+        let week = *self;
+
+        quests
+            .iter()
+            .filter(move |quest| !quest.is_completed() && quest.is_due_within(week))
     }
 }
 
@@ -224,5 +237,57 @@ mod tests {
 
         assert!(!week.contains(previous_sunday));
         assert!(!week.contains(following_monday));
+    }
+
+    #[test]
+    fn weekly_filter_excludes_completed_and_undated_quests() {
+        let campaign_id = crate::CampaignId::new();
+
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let sunday = NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+        let next_monday = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+
+        let week = WeekRange::containing(monday).unwrap();
+
+        let mut first = Quest::new(campaign_id, "First quest").unwrap();
+        first.set_deadline(Some(Deadline::new(monday, None)));
+
+        let mut completed = Quest::new(campaign_id, "Completed quest").unwrap();
+        completed.set_deadline(Some(Deadline::new(monday, None)));
+        completed.complete();
+
+        let undated = Quest::new(campaign_id, "Undated quest").unwrap();
+
+        let mut outside_week = Quest::new(campaign_id, "Next week").unwrap();
+        outside_week.set_deadline(Some(Deadline::new(next_monday, None)));
+
+        let mut last = Quest::new(campaign_id, "Last quest").unwrap();
+        last.set_deadline(Some(Deadline::new(sunday, None)));
+
+        let quests = vec![first, completed, undated, outside_week, last];
+
+        let selected = week
+            .unfinished_quests(&quests)
+            .map(|quest| quest.title())
+            .collect::<Vec<_>>();
+
+        assert_eq!(selected, vec!["First quest", "Last quest"]);
+    }
+
+    #[test]
+    fn weekly_filter_returns_empty_when_no_quests_match() {
+        let campaign_id = crate::CampaignId::new();
+
+        let date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let week = WeekRange::containing(date).unwrap();
+
+        let mut quest = Quest::new(campaign_id, "Future quest").unwrap();
+
+        let future_date = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        quest.set_deadline(Some(Deadline::new(future_date, None)));
+
+        let quests = vec![quest];
+
+        assert_eq!(week.unfinished_quests(&quests).count(), 0);
     }
 }
