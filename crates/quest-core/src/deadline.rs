@@ -1,4 +1,33 @@
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WeekRange {
+    start: NaiveDate,
+    end: NaiveDate,
+}
+
+impl WeekRange {
+    pub fn containing(date: NaiveDate) -> Option<Self> {
+        let days_since_monday = date.weekday().num_days_from_monday() as u64;
+
+        let start = date.checked_sub_days(Days::new(days_since_monday))?;
+        let end = start.checked_add_days(Days::new(6))?;
+
+        Some(Self { start, end })
+    }
+
+    pub const fn start(&self) -> NaiveDate {
+        self.start
+    }
+
+    pub const fn end(&self) -> NaiveDate {
+        self.end
+    }
+
+    pub fn contains(&self, date: NaiveDate) -> bool {
+        date >= self.start && date <= self.end
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Deadline {
@@ -151,5 +180,49 @@ mod tests {
         let deadline = Deadline::new(date, Some(deadline_time));
 
         assert_eq!(deadline.status_at(now), DeadlineStatus::Overdue);
+    }
+
+    #[test]
+    fn week_range_starts_on_monday() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+
+        let week = WeekRange::containing(date).unwrap();
+
+        assert_eq!(week.start(), NaiveDate::from_ymd_opt(2026, 12, 7).unwrap());
+    }
+
+    #[test]
+    fn week_range_ends_on_sunday() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+
+        let week = WeekRange::containing(date).unwrap();
+
+        assert_eq!(week.end(), NaiveDate::from_ymd_opt(2026, 12, 13).unwrap());
+    }
+
+    #[test]
+    fn week_range_contains_monday_and_sunday() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+
+        let week = WeekRange::containing(date).unwrap();
+
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let sunday = NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+
+        assert!(week.contains(monday));
+        assert!(week.contains(sunday));
+    }
+
+    #[test]
+    fn week_range_excludes_dates_outside_its_boundaries() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+
+        let week = WeekRange::containing(date).unwrap();
+
+        let previous_sunday = NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        let following_monday = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+
+        assert!(!week.contains(previous_sunday));
+        assert!(!week.contains(following_monday));
     }
 }
