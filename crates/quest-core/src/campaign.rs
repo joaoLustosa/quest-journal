@@ -17,6 +17,30 @@ pub struct Campaign {
     sort_order: i64,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CampaignProgress {
+    completed_quests: usize,
+    total_quests: usize,
+}
+
+impl CampaignProgress {
+    pub const fn completed_quests(&self) -> usize {
+        self.completed_quests
+    }
+
+    pub const fn total_quests(&self) -> usize {
+        self.total_quests
+    }
+
+    pub fn percentage(&self) -> u8 {
+        if self.total_quests == 0 {
+            return 0;
+        }
+
+        ((self.completed_quests as u128 * 100) / self.total_quests as u128) as u8
+    }
+}
+
 impl Campaign {
     pub fn new(title: impl Into<String>) -> Result<Self, DomainError> {
         let title = validate_title(title)?;
@@ -115,6 +139,28 @@ impl Campaign {
         self.updated_at = now;
 
         true
+    }
+
+    pub fn progress(&self, quests: &[Quest]) -> CampaignProgress {
+        let mut completed_quests = 0;
+        let mut total_quests = 0;
+
+        for quest in quests {
+            if quest.campaign_id() != self.id {
+                continue;
+            }
+
+            total_quests += 1;
+
+            if quest.is_completed() {
+                completed_quests += 1;
+            }
+        }
+
+        CampaignProgress {
+            completed_quests,
+            total_quests,
+        }
     }
 
     fn touch(&mut self) {
@@ -246,5 +292,83 @@ mod tests {
         assert!(campaign.complete_if_all_quests_completed(&quests));
 
         assert_eq!(campaign.completed_at().copied(), original_timestamp);
+    }
+
+    #[test]
+    fn empty_campaign_has_zero_progress() {
+        let campaign = Campaign::new("Learn Rust").unwrap();
+
+        let progress = campaign.progress(&[]);
+
+        assert_eq!(progress.completed_quests(), 0);
+        assert_eq!(progress.total_quests(), 0);
+        assert_eq!(progress.percentage(), 0);
+    }
+
+    #[test]
+    fn campaign_with_no_completed_quests_has_zero_progress() {
+        let campaign = Campaign::new("Learn Rust").unwrap();
+
+        let quests = vec![
+            Quest::new(campaign.id(), "Ownership").unwrap(),
+            Quest::new(campaign.id(), "Borrowing").unwrap(),
+        ];
+
+        let progress = campaign.progress(&quests);
+
+        assert_eq!(progress.completed_quests(), 0);
+        assert_eq!(progress.total_quests(), 2);
+        assert_eq!(progress.percentage(), 0);
+    }
+
+    #[test]
+    fn campaign_calculates_partial_progress() {
+        let campaign = Campaign::new("Learn Rust").unwrap();
+
+        let mut first = Quest::new(campaign.id(), "Ownership").unwrap();
+        let second = Quest::new(campaign.id(), "Borrowing").unwrap();
+        let third = Quest::new(campaign.id(), "Lifetimes").unwrap();
+
+        first.complete();
+
+        let progress = campaign.progress(&[first, second, third]);
+
+        assert_eq!(progress.completed_quests(), 1);
+        assert_eq!(progress.total_quests(), 3);
+        assert_eq!(progress.percentage(), 33);
+    }
+
+    #[test]
+    fn campaign_with_all_quests_completed_has_full_progress() {
+        let campaign = Campaign::new("Learn Rust").unwrap();
+
+        let mut first = Quest::new(campaign.id(), "Ownership").unwrap();
+        let mut second = Quest::new(campaign.id(), "Borrowing").unwrap();
+
+        first.complete();
+        second.complete();
+
+        let progress = campaign.progress(&[first, second]);
+
+        assert_eq!(progress.completed_quests(), 2);
+        assert_eq!(progress.total_quests(), 2);
+        assert_eq!(progress.percentage(), 100);
+    }
+
+    #[test]
+    fn campaign_progress_ignores_foreign_quests() {
+        let campaign = Campaign::new("Learn Rust").unwrap();
+        let another_campaign = Campaign::new("Learn Linux").unwrap();
+
+        let mut quest = Quest::new(campaign.id(), "Ownership").unwrap();
+        quest.complete();
+
+        let foreign_quest = Quest::new(another_campaign.id(), "File permissions").unwrap();
+
+        let progress = campaign.progress(&[quest, foreign_quest]);
+
+        assert_eq!(progress.completed_quests(), 1);
+        assert_eq!(progress.total_quests(), 1);
+        assert_eq!(progress.percentage(), 100);
     }
 }
