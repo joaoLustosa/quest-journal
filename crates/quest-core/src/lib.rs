@@ -7,7 +7,7 @@ pub mod ids;
 pub mod quest;
 
 pub use campaign::{Campaign, CampaignProgress};
-pub use deadline::{Deadline, DeadlineStatus};
+pub use deadline::{Deadline, DeadlineStatus, WeekRange};
 pub use dependency::{
     CampaignDependencies, CampaignDependency, Dependency, DependencyError, DependencySet,
     QuestDependencies, QuestDependency,
