@@ -423,4 +423,45 @@ mod tests {
         assert_eq!(graph.len(), 2);
         assert!(!graph.has_cycle());
     }
+
+    #[test]
+    fn campaign_graph_supports_dependencies() {
+        let prerequisite = CampaignId::new();
+        let dependent = CampaignId::new();
+
+        let mut graph = CampaignDependencyGraph::new();
+
+        graph.add_node(prerequisite);
+        graph.add_node(dependent);
+
+        graph.add_dependency(dependent, prerequisite).unwrap();
+
+        let prerequisites = graph
+            .prerequisites_of(&dependent)
+            .copied()
+            .collect::<Vec<_>>();
+
+        assert_eq!(prerequisites, vec![prerequisite]);
+        assert!(!graph.has_cycle());
+    }
+
+    #[test]
+    fn campaign_graph_rejects_circular_dependencies() {
+        let first = CampaignId::new();
+        let second = CampaignId::new();
+
+        let mut graph = CampaignDependencyGraph::new();
+
+        graph.add_node(first);
+        graph.add_node(second);
+
+        graph.add_dependency(first, second).unwrap();
+
+        assert_eq!(
+            graph.add_dependency(second, first),
+            Err(DependencyError::CircularDependency)
+        );
+
+        assert_eq!(graph.len(), 1);
+    }
 }
