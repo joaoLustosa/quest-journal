@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 
 use crate::error::validate_title;
+use crate::quest::Quest;
 use crate::{CampaignId, DomainError};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -95,6 +96,27 @@ impl Campaign {
         }
     }
 
+    pub fn complete_if_all_quests_completed(&mut self, quests: &[Quest]) -> bool {
+        if self.is_completed() {
+            return true;
+        }
+
+        if quests.is_empty()
+            || quests
+                .iter()
+                .any(|quest| quest.campaign_id() != self.id || !quest.is_completed())
+        {
+            return false;
+        }
+
+        let now = Utc::now();
+
+        self.completed_at = Some(now);
+        self.updated_at = now;
+
+        true
+    }
+
     fn touch(&mut self) {
         self.updated_at = Utc::now();
     }
@@ -154,5 +176,75 @@ mod tests {
         campaign.set_sort_order(10);
 
         assert_eq!(campaign.sort_order(), 10);
+    }
+
+    #[test]
+    fn empty_campaign_cannot_be_completed() {
+        let mut campaign = Campaign::new("Learn Rust").unwrap();
+
+        assert!(!campaign.complete_if_all_quests_completed(&[]));
+        assert!(!campaign.is_completed());
+    }
+
+    #[test]
+    fn campaign_cannot_complete_with_unfinished_quests() {
+        let mut campaign = Campaign::new("Learn Rust").unwrap();
+
+        let first = Quest::new(campaign.id(), "Learn ownership").unwrap();
+
+        let mut second = Quest::new(campaign.id(), "Learn borrowing").unwrap();
+        second.complete();
+
+        let quests = vec![first, second];
+
+        assert!(!campaign.complete_if_all_quests_completed(&quests));
+        assert!(!campaign.is_completed());
+    }
+
+    #[test]
+    fn campaign_completes_when_all_quests_are_completed() {
+        let mut campaign = Campaign::new("Learn Rust").unwrap();
+
+        let mut first = Quest::new(campaign.id(), "Learn ownership").unwrap();
+        let mut second = Quest::new(campaign.id(), "Learn borrowing").unwrap();
+
+        first.complete();
+        second.complete();
+
+        let quests = vec![first, second];
+
+        assert!(campaign.complete_if_all_quests_completed(&quests));
+        assert!(campaign.is_completed());
+        assert!(campaign.completed_at().is_some());
+    }
+
+    #[test]
+    fn campaign_rejects_quests_from_another_campaign() {
+        let mut campaign = Campaign::new("Learn Rust").unwrap();
+        let other_campaign = Campaign::new("Learn Linux").unwrap();
+
+        let mut quest = Quest::new(other_campaign.id(), "Learn permissions").unwrap();
+        quest.complete();
+
+        assert!(!campaign.complete_if_all_quests_completed(&[quest]));
+        assert!(!campaign.is_completed());
+    }
+
+    #[test]
+    fn campaign_completion_preserves_original_timestamp() {
+        let mut campaign = Campaign::new("Learn Rust").unwrap();
+
+        let mut quest = Quest::new(campaign.id(), "Learn ownership").unwrap();
+        quest.complete();
+
+        let quests = vec![quest];
+
+        assert!(campaign.complete_if_all_quests_completed(&quests));
+
+        let original_timestamp = campaign.completed_at().copied();
+
+        assert!(campaign.complete_if_all_quests_completed(&quests));
+
+        assert_eq!(campaign.completed_at().copied(), original_timestamp);
     }
 }
