@@ -76,6 +76,15 @@ impl Quest {
         self.sort_order
     }
 
+    pub fn complete(&mut self) {
+        if self.completed_at.is_none() {
+            let now = Utc::now();
+
+            self.completed_at = Some(now);
+            self.updated_at = now;
+        }
+    }
+
     pub fn is_completed(&self) -> bool {
         self.completed_at.is_some()
     }
@@ -171,5 +180,31 @@ mod tests {
         quest.set_sort_order(5);
 
         assert_eq!(quest.sort_order(), 5);
+    }
+
+    #[test]
+    fn quest_can_be_completed() {
+        let campaign_id = CampaignId::new();
+        let mut quest = Quest::new(campaign_id, "Learn Rust").unwrap();
+
+        quest.complete();
+
+        assert!(quest.is_completed());
+        assert!(quest.completed_at().is_some());
+        assert_eq!(quest.completed_at(), Some(quest.updated_at()));
+    }
+
+    #[test]
+    fn completing_quest_multiple_times_preserves_timestamp() {
+        let campaign_id = CampaignId::new();
+        let mut quest = Quest::new(campaign_id, "Learn Rust").unwrap();
+
+        quest.complete();
+
+        let original_completion = quest.completed_at().copied();
+
+        quest.complete();
+
+        assert_eq!(quest.completed_at().copied(), original_completion);
     }
 }
