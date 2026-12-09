@@ -6,7 +6,7 @@ pub mod error;
 pub mod ids;
 pub mod quest;
 
-pub use campaign::Campaign;
+pub use campaign::{Campaign, CampaignProgress};
 pub use deadline::Deadline;
 pub use dependency::{
     CampaignDependencies, CampaignDependency, Dependency, DependencyError, DependencySet,
