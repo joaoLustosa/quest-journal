@@ -8,6 +8,8 @@ pub enum DependencyError {
     SelfDependency,
     DuplicateDependency,
     CircularDependency,
+    UnknownDependent,
+    UnknownPrerequisite,
 }
 
 impl fmt::Display for DependencyError {
@@ -21,6 +23,12 @@ impl fmt::Display for DependencyError {
             }
             Self::CircularDependency => {
                 write!(f, "This dependency would create a cycle.")
+            }
+            Self::UnknownDependent => {
+                write!(f, "The dependent entity does not exist.")
+            }
+            Self::UnknownPrerequisite => {
+                write!(f, "The prerequisite entity does not exist.")
             }
         }
     }
@@ -200,6 +208,22 @@ mod tests {
         assert_eq!(
             DependencyError::CircularDependency.to_string(),
             "This dependency would create a cycle."
+        );
+    }
+
+    #[test]
+    fn unknown_dependent_error_has_message() {
+        assert_eq!(
+            DependencyError::UnknownDependent.to_string(),
+            "The dependent entity does not exist."
+        );
+    }
+
+    #[test]
+    fn unknown_prerequisite_error_has_message() {
+        assert_eq!(
+            DependencyError::UnknownPrerequisite.to_string(),
+            "The prerequisite entity does not exist."
         );
     }
 }
