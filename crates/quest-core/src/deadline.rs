@@ -1,6 +1,23 @@
 use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime};
+use std::collections::HashMap;
 
-use crate::Quest;
+use crate::{CampaignId, Quest};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WeeklyQuestGroup<'a> {
+    campaign_id: CampaignId,
+    quests: Vec<&'a Quest>,
+}
+
+impl<'a> WeeklyQuestGroup<'a> {
+    pub const fn campaign_id(&self) -> CampaignId {
+        self.campaign_id
+    }
+
+    pub fn quests(&self) -> &[&'a Quest] {
+        &self.quests
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WeekRange {
@@ -39,6 +56,35 @@ impl WeekRange {
         quests
             .iter()
             .filter(move |quest| !quest.is_completed() && quest.is_due_within(week))
+    }
+
+    pub fn group_unfinished_quests<'a>(&self, quests: &'a [Quest]) -> Vec<WeeklyQuestGroup<'a>> {
+        let mut groups: Vec<WeeklyQuestGroup<'a>> = Vec::new();
+        let mut group_indices = HashMap::new();
+
+        for quest in self.unfinished_quests(quests) {
+            let campaign_id = quest.campaign_id();
+
+            let group_index = match group_indices.get(&campaign_id) {
+                Some(&index) => index,
+                None => {
+                    let index = groups.len();
+
+                    groups.push(WeeklyQuestGroup {
+                        campaign_id,
+                        quests: Vec::new(),
+                    });
+
+                    group_indices.insert(campaign_id, index);
+
+                    index
+                }
+            };
+
+            groups[group_index].quests.push(quest);
+        }
+
+        groups
     }
 }
 
@@ -289,5 +335,83 @@ mod tests {
         let quests = vec![quest];
 
         assert_eq!(week.unfinished_quests(&quests).count(), 0);
+    }
+
+    #[test]
+    fn weekly_quests_are_grouped_by_campaign() {
+        let first_campaign = crate::CampaignId::new();
+        let second_campaign = crate::CampaignId::new();
+
+        let date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let week = WeekRange::containing(date).unwrap();
+
+        let mut first_quest = Quest::new(first_campaign, "First quest").unwrap();
+
+        let mut second_quest = Quest::new(second_campaign, "Second campaign quest").unwrap();
+
+        let mut third_quest = Quest::new(first_campaign, "Third quest").unwrap();
+
+        first_quest.set_deadline(Some(Deadline::new(date, None)));
+        second_quest.set_deadline(Some(Deadline::new(date, None)));
+        third_quest.set_deadline(Some(Deadline::new(date, None)));
+
+        let quests = vec![first_quest, second_quest, third_quest];
+
+        let groups = week.group_unfinished_quests(&quests);
+
+        assert_eq!(groups.len(), 2);
+
+        assert_eq!(groups[0].campaign_id(), first_campaign);
+        assert_eq!(groups[1].campaign_id(), second_campaign);
+
+        let first_group_titles = groups[0]
+            .quests()
+            .iter()
+            .map(|quest| quest.title())
+            .collect::<Vec<_>>();
+
+        assert_eq!(first_group_titles, vec!["First quest", "Third quest"]);
+    }
+
+    #[test]
+    fn weekly_grouping_preserves_first_appearance_order() {
+        let first_campaign = crate::CampaignId::new();
+        let second_campaign = crate::CampaignId::new();
+
+        let date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let week = WeekRange::containing(date).unwrap();
+
+        let mut first = Quest::new(second_campaign, "First").unwrap();
+
+        let mut second = Quest::new(first_campaign, "Second").unwrap();
+
+        first.set_deadline(Some(Deadline::new(date, None)));
+        second.set_deadline(Some(Deadline::new(date, None)));
+
+        let quests = vec![first, second];
+
+        let groups = week.group_unfinished_quests(&quests);
+
+        assert_eq!(groups[0].campaign_id(), second_campaign);
+        assert_eq!(groups[1].campaign_id(), first_campaign);
+    }
+
+    #[test]
+    fn weekly_grouping_returns_no_groups_without_matching_quests() {
+        let campaign_id = crate::CampaignId::new();
+
+        let date = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let next_week = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+
+        let week = WeekRange::containing(date).unwrap();
+
+        let mut quest = Quest::new(campaign_id, "Future quest").unwrap();
+
+        quest.set_deadline(Some(Deadline::new(next_week, None)));
+
+        let quests = [quest];
+        let groups = week.group_unfinished_quests(&quests);
+
+        assert!(groups.is_empty());
     }
 }
