@@ -4,5 +4,7 @@
 //! through application-level abstractions.
 
 pub mod campaign_repository;
+pub mod quest_repository;
 
 pub use campaign_repository::CampaignRepository;
+pub use quest_repository::QuestRepository;
