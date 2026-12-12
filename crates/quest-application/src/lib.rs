@@ -10,6 +10,7 @@ pub mod create_quest;
 pub mod dependency_repository;
 pub mod get_available_campaigns;
 pub mod get_available_quests;
+pub mod get_weekly_quests;
 pub mod quest_repository;
 pub mod rename_campaign;
 
@@ -20,5 +21,6 @@ pub use create_quest::{CreateQuest, CreateQuestError};
 pub use dependency_repository::DependencyRepository;
 pub use get_available_campaigns::{GetAvailableCampaigns, GetAvailableCampaignsError};
 pub use get_available_quests::{GetAvailableQuests, GetAvailableQuestsError};
+pub use get_weekly_quests::{GetWeeklyQuests, GetWeeklyQuestsError, WeeklyQuestGroup};
 pub use quest_repository::QuestRepository;
 pub use rename_campaign::{RenameCampaign, RenameCampaignError};

@@ -10,3 +10,6 @@ workspace = true
 
 [dependencies]
 quest-core = { path = "../quest-core" }
+
+[dev-dependencies]
+chrono.workspace = true
