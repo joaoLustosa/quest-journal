@@ -74,6 +74,17 @@ impl<T: Eq + Hash> DependencyGraph<T> {
     pub fn has_node(&self, node: &T) -> bool {
         self.nodes.contains(node)
     }
+
+    pub fn prerequisites_satisfied<F>(&self, node: &T, is_completed: F) -> bool
+    where
+        F: FnMut(&T) -> bool,
+    {
+        if !self.nodes.contains(node) {
+            return false;
+        }
+
+        self.prerequisites_of(node).all(is_completed)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -463,5 +474,63 @@ mod tests {
         );
 
         assert_eq!(graph.len(), 1);
+    }
+
+    #[test]
+    fn node_without_prerequisites_has_satisfied_requirements() {
+        let quest = QuestId::new();
+        let mut graph = QuestDependencyGraph::new();
+
+        graph.add_node(quest);
+
+        assert!(graph.prerequisites_satisfied(&quest, |_| false));
+    }
+
+    #[test]
+    fn node_with_all_prerequisites_completed_is_available() {
+        let first = QuestId::new();
+        let second = QuestId::new();
+        let dependent = QuestId::new();
+
+        let mut graph = QuestDependencyGraph::new();
+
+        graph.add_node(first);
+        graph.add_node(second);
+        graph.add_node(dependent);
+
+        graph.add_dependency(dependent, first).unwrap();
+        graph.add_dependency(dependent, second).unwrap();
+
+        assert!(graph.prerequisites_satisfied(&dependent, |prerequisite| {
+            *prerequisite == first || *prerequisite == second
+        }));
+    }
+
+    #[test]
+    fn node_with_unfinished_prerequisite_is_unavailable() {
+        let first = QuestId::new();
+        let second = QuestId::new();
+        let dependent = QuestId::new();
+
+        let mut graph = QuestDependencyGraph::new();
+
+        graph.add_node(first);
+        graph.add_node(second);
+        graph.add_node(dependent);
+
+        graph.add_dependency(dependent, first).unwrap();
+        graph.add_dependency(dependent, second).unwrap();
+
+        assert!(
+            !graph.prerequisites_satisfied(&dependent, |prerequisite| { *prerequisite == first })
+        );
+    }
+
+    #[test]
+    fn unregistered_node_is_not_available() {
+        let quest = QuestId::new();
+        let graph = QuestDependencyGraph::new();
+
+        assert!(!graph.prerequisites_satisfied(&quest, |_| true));
     }
 }
