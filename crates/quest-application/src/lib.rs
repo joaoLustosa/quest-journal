@@ -4,6 +4,7 @@
 //! through application-level abstractions.
 
 pub mod campaign_repository;
+pub mod complete_quest;
 pub mod create_campaign;
 pub mod create_quest;
 pub mod dependency_repository;
@@ -11,6 +12,7 @@ pub mod quest_repository;
 pub mod rename_campaign;
 
 pub use campaign_repository::CampaignRepository;
+pub use complete_quest::{CompleteQuest, CompleteQuestError};
 pub use create_campaign::{CreateCampaign, CreateCampaignError};
 pub use create_quest::{CreateQuest, CreateQuestError};
 pub use dependency_repository::DependencyRepository;
